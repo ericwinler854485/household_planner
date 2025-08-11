@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>গৃহস্থালি প্ল্যানার · ৩০ দিনের রুটিন · বাজার · বাজেট</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: { fontFamily: { bengali: ["Noto Sans Bengali", "sans-serif"] }, colors:{ brand:"#0ea5a4" }, boxShadow:{ soft:"0 10px 25px rgba(0,0,0,.06)" } } }, darkMode:'class' }
+  </script>
+  <style>
+    html,body{height:100%}
+    .container-xxl{max-width:110rem}
+    @media print{ .no-print{display:none!important} .print\:show{display:block!important} }
+  </style>
+</head>
+<body class="font-bengali bg-gray-50 text-gray-800 dark:bg-gray-900 dark:text-gray-100">
+  <div id="app"></div>
+
+  <!-- React + Babel UMD -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@tanstack/table-core@8.20.5/build/umd/index.production.min.js"></script>
+  <script src="https://unpkg.com/dayjs@1/dayjs.min.js"></script>
+  <script src="https://unpkg.com/dayjs@1/plugin/customParseFormat.js"></script>
+  <script>dayjs.extend(dayjs_plugin_customParseFormat)</script>
+  <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // ---------- Utilities ----------
+    const storage = {
+      get(key, fallback){ try{ return JSON.parse(localStorage.getItem(key)) ?? fallback }catch{ return fallback } },
+      set(key, val){ localStorage.setItem(key, JSON.stringify(val)) }
+    }
+    const uid = () => Math.random().toString(36).slice(2,10);
+    const BDT = n => `৳${Number(n||0).toLocaleString('bn-BD')}`;
+
+    // ---------- Seed Data ----------
+    const seedMeals = Array.from({length:30}).map((_,i)=>{
+      const day=i+1; const presets=[
+        ["রুটি + ডিম ভাজি + কলা","ভাত + ডাল + মাছ ভাজি + শাক","রুটি + মুরগি ঝোল"],
+        ["সবজি খিচুড়ি","ভাত + ডাল + মুরগি + সালাদ","ভাত + ডিম কারি"],
+        ["পান্তা ভাত + আলু ভর্তা","ভাত + মাছ ঝোল + শাক","রুটি + ডাল"],
+        ["রুটি + সবজি ভাজি","ভাত + ডাল + ডিম","সবজি খিচুড়ি"],
+        ["সেমাই + দুধ","ভাত + ডাল + মুরগি","ভাত + সবজি"],
+        ["রুটি + ডিম পোচ","ভাত + মাছ + ডাল","রুটি + সবজি"],
+        ["সবজি পোলাও","ভাত + ডাল + ডিম","ভাত + মুরগি"],
+      ];
+      const p=presets[i%presets.length];
+      return { id:uid(), day, breakfast:p[0], lunch:p[1], dinner:p[2] };
+    });
+
+    const seedMarket = [
+      {id:uid(), name:"চাল", qty:"৫ কেজি", price:350, category:"শস্য", status:"brought", broughtOn:dayjs().format('YYYY-MM-DD')},
+      {id:uid(), name:"আটা", qty:"৩ কেজি", price:150, category:"শস্য", status:"brought", broughtOn:dayjs().format('YYYY-MM-DD')},
+      {id:uid(), name:"ডিম", qty:"২৪টি", price:320, category:"প্রোটিন", status:"brought", broughtOn:dayjs().format('YYYY-MM-DD')},
+      {id:uid(), name:"মুরগি", qty:"২ কেজি", price:500, category:"প্রোটিন", status:"ordered", expected:dayjs().add(1,'day').format('YYYY-MM-DD')},
+      {id:uid(), name:"মাছ", qty:"২ কেজি", price:550, category:"প্রোটিন", status:"pending"},
+      {id:uid(), name:"ডাল", qty:"১.৫ কেজি", price:225, category:"শস্য", status:"brought", broughtOn:dayjs().format('YYYY-MM-DD')},
+      {id:uid(), name:"শাক-সবজি", qty:"বিভিন্ন", price:480, category:"সবজি", status:"brought"},
+    ];
+
+    const seedExpenses = [
+      {id:uid(), date:dayjs().format('YYYY-MM-DD'), title:'সাপ্তাহিক বাজার', amount:2000, type:'গৃহস্থালি', note:''},
+      {id:uid(), date:dayjs().format('YYYY-MM-DD'), title:'ডেটা/ইন্টারনেট', amount:200, type:'ইউটিলিটি', note:''},
+    ];
+
+    const defaultBudget = { month: dayjs().format('YYYY-MM'), amount: 15000 };
+
+    // ---------- App ----------
+    function App(){
+      const [theme, setTheme] = useState(storage.get('theme','light'));
+      useEffect(()=>{ document.documentElement.classList.toggle('dark', theme==='dark'); storage.set('theme',theme) },[theme]);
+
+      const [meals, setMeals] = useState(storage.get('meals', seedMeals));
+      const [items, setItems] = useState(storage.get('items', seedMarket));
+      const [expenses, setExpenses] = useState(storage.get('expenses', seedExpenses));
+      const [budget, setBudget] = useState(storage.get('budget', defaultBudget));
+
+      useEffect(()=>storage.set('meals',meals),[meals]);
+      useEffect(()=>storage.set('items',items),[items]);
+      useEffect(()=>storage.set('expenses',expenses),[expenses]);
+      useEffect(()=>storage.set('budget',budget),[budget]);
+
+      const [tab, setTab] = useState('routine');
+
+      const totalSpent = useMemo(()=> items.reduce((s,x)=> s + (Number(x.price)||0),0) + expenses.reduce((s,x)=> s+ (Number(x.amount)||0),0),[items,expenses]);
+      const progress = Math.min(100, Math.round((totalSpent / (Number(budget.amount)||1))*100));
+
+      function resetAll(){
+        if(confirm('সব ডেটা রিসেট হবে। আপনি নিশ্চিত?')){
+          setMeals(seedMeals); setItems(seedMarket); setExpenses(seedExpenses); setBudget(defaultBudget)
+        }
+      }
+
+      return (
+        <div className="container-xxl mx-auto px-4 py-4">
+          <header className="sticky top-0 z-30 bg-white/70 dark:bg-gray-900/70 backdrop-blur border-b border-gray-200 dark:border-gray-800 -mx-4 px-4 py-3 mb-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-brand text-white grid place-items-center shadow-soft">🏠</div>
+            <div className="flex-1">
+              <h1 className="text-xl sm:text-2xl font-extrabold">গৃহস্থালি প্ল্যানার</h1>
+              <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">৩০ দিনের রুটিন · বাজার ট্র্যাকার · খরচ · বাজেট · কুয়েরি সার্চ</p>
+            </div>
+            <div className="flex items-center gap-2 no-print">
+              <button onClick={()=>setTheme(theme==='dark'?'light':'dark')} className="px-3 py-2 rounded-xl bg-gray-200 dark:bg-gray-800 text-sm">{theme==='dark'?'☀️':'🌙'}</button>
+              <button onClick={resetAll} className="px-3 py-2 rounded-xl bg-rose-600 text-white text-sm">রিসেট</button>
+            </div>
+          </header>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-5">
+            <Card title="চলতি মাসের বাজেট" value={`${BDT(budget.amount)} (${budget.month})`} footer={<BudgetBar progress={progress} spent={totalSpent} />}/>
+            <Card title="মোট বাজার + খরচ" value={BDT(totalSpent)} footer={<span className="text-xs text-gray-500">বাজার + অন্যান্য ব্যয়</span>} />
+            <Card title="আইটেম স্ট্যাটাস" value={`${items.filter(x=>x.status==='brought').length} আনা / ${items.filter(x=>x.status!=='brought').length} বাকি`} />
+            <Card title="৩০ দিনের রুটিন" value={`${meals.length} দিন`} />
+          </div>
+
+          <Tabs tab={tab} setTab={setTab} />
+
+          {tab==='routine' && <Routine meals={meals} setMeals={setMeals} />}
+          {tab==='shopping' && <Shopping items={items} setItems={setItems} />}
+          {tab==='expenses' && <Expenses expenses={expenses} setExpenses={setExpenses} />}
+          {tab==='budget' && <Budget budget={budget} setBudget={setBudget} totalSpent={totalSpent} />}
+          {tab==='reports' && <Reports items={items} expenses={expenses} budget={budget} />}
+          {tab==='settings' && <Settings meals={meals} setMeals={setMeals} items={items} setItems={setItems} expenses={expenses} setExpenses={setExpenses} budget={budget} setBudget={setBudget} />}
+        </div>
+      )
+    }
+
+    // ---------- UI Primitives ----------
+    function Card({title, value, footer}){
+      return (
+        <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+          <div className="text-xs text-gray-500 mb-1">{title}</div>
+          <div className="text-xl font-extrabold">{value}</div>
+          {footer && <div className="mt-2">{footer}</div>}
+        </div>
+      )
+    }
+
+    function BudgetBar({progress, spent}){
+      return (
+        <div>
+          <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden"><div className="h-full bg-brand" style={{width:`${progress}%`}}/></div>
+          <div className="text-xs text-gray-500 mt-1">খরচ হয়েছে: {BDT(spent)} · {progress}%</div>
+        </div>
+      )
+    }
+
+    function Tabs({tab,setTab}){
+      const tabs=[
+        {id:'routine',label:'রুটিন'},
+        {id:'shopping',label:'বাজার'},
+        {id:'expenses',label:'খরচ'},
+        {id:'budget',label:'বাজেট'},
+        {id:'reports',label:'রিপোর্ট'},
+        {id:'settings',label:'সেটিংস'}
+      ];
+      return (
+        <div className="no-print mb-4 flex flex-wrap gap-2">
+          {tabs.map(t=> (
+            <button key={t.id} onClick={()=>setTab(t.id)} className={`px-4 py-2 rounded-xl ${tab===t.id? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900':'bg-gray-200 dark:bg-gray-800'}`}>{t.label}</button>
+          ))}
+        </div>
+      )
+    }
+
+    function Field({label, children}){
+      return (
+        <label className="block text-sm mb-2">
+          <div className="text-gray-600 dark:text-gray-300 mb-1">{label}</div>
+          {children}
+        </label>
+      )
+    }
+
+    const Input = props => <input {...props} className={(props.className||'')+" w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"}/>;
+    const Select = props => <select {...props} className={(props.className||'')+" w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"}/>;
+    const Textarea = props => <textarea {...props} className={(props.className||'')+" w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"}/>;
+
+    // ---------- Routine ----------
+    function Routine({meals,setMeals}){
+      const [q,setQ]=useState('');
+      const filtered = useMemo(()=> meals.filter(m=> [m.breakfast,m.lunch,m.dinner].join(' ').includes(q)), [q,meals]);
+
+      function updateMeal(id, patch){ setMeals(meals.map(m=> m.id===id? {...m, ...patch}: m)) }
+
+      return (
+        <div className="grid gap-4">
+          <div className="flex flex-wrap gap-2 items-end">
+            <Field label="খোঁজ করুন">
+              <Input placeholder="যেমন: মাছ/খিচুড়ি/মুরগি" value={q} onChange={e=>setQ(e.target.value)} />
+            </Field>
+            <button className="h-10 px-4 rounded-xl bg-brand text-white" onClick={()=> window.print()}>প্রিন্ট</button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {filtered.map(m=> (
+              <article key={m.id} className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-bold">দিন {m.day}</h3>
+                  <span className="text-xs px-2 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">পুষ্টিকর</span>
+                </div>
+                <div className="text-sm space-y-2">
+                  <div><span className="font-semibold">নাশতা:</span> <Textarea rows={2} value={m.breakfast} onChange={e=>updateMeal(m.id,{breakfast:e.target.value})}/></div>
+                  <div><span className="font-semibold">দুপুর:</span> <Textarea rows={2} value={m.lunch} onChange={e=>updateMeal(m.id,{lunch:e.target.value})}/></div>
+                  <div><span className="font-semibold">রাত:</span> <Textarea rows={2} value={m.dinner} onChange={e=>updateMeal(m.id,{dinner:e.target.value})}/></div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    // ---------- Shopping ----------
+    function Shopping({items,setItems}){
+      const empty = {id:'', name:'', qty:'', price:'', category:'', status:'pending', supplier:'', expected:'', broughtOn:''};
+      const [form,setForm]=useState(empty);
+      const [q,setQ]=useState('');
+      const filtered = useMemo(()=> items.filter(x=> Object.values(x).join(' ').toLowerCase().includes(q.toLowerCase())), [q,items]);
+
+      function save(){
+        if(!form.name) return alert('পণ্যের নাম দিন');
+        if(form.id){ setItems(items.map(x=> x.id===form.id? {...form, price:Number(form.price)||0}: x)) }
+        else{ setItems([{...form, id:uid(), price:Number(form.price)||0}, ...items]) }
+        setForm(empty)
+      }
+      function edit(it){ setForm({...it}); window.scrollTo({top:0,behavior:'smooth'}) }
+      function remove(id){ if(confirm('মুছবেন?')) setItems(items.filter(x=>x.id!==id)) }
+
+      const weeklyTotal = useMemo(()=> filtered.reduce((s,x)=> s+(Number(x.price)||0),0), [filtered]);
+
+      return (
+        <div className="grid gap-4">
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">নতুন/আপডেট বাজার আইটেম</h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <Field label="পণ্যের নাম"><Input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="যেমন: চাল"/></Field>
+              <Field label="পরিমাণ"><Input value={form.qty} onChange={e=>setForm({...form,qty:e.target.value})} placeholder="যেমন: ৫ কেজি"/></Field>
+              <Field label="দাম (৳)"><Input type="number" value={form.price} onChange={e=>setForm({...form,price:e.target.value})} placeholder="যেমন: ৩৫০"/></Field>
+              <Field label="ক্যাটাগরি"><Input value={form.category} onChange={e=>setForm({...form,category:e.target.value})} placeholder="শস্য/প্রোটিন/সবজি…"/></Field>
+              <Field label="সাপ্লায়ার/দোকান"><Input value={form.supplier} onChange={e=>setForm({...form,supplier:e.target.value})} placeholder="ঐচ্ছিক"/></Field>
+              <Field label="স্ট্যাটাস">
+                <Select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>
+                  <option value="pending">Pending</option>
+                  <option value="ordered">Ordered</option>
+                  <option value="brought">Brought</option>
+                </Select>
+              </Field>
+              <Field label="Expected (আসার তারিখ)"><Input type="date" value={form.expected} onChange={e=>setForm({...form,expected:e.target.value})}/></Field>
+              <Field label="Brought On (আনার তারিখ)"><Input type="date" value={form.broughtOn} onChange={e=>setForm({...form,broughtOn:e.target.value})}/></Field>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button onClick={save} className="px-4 py-2 rounded-xl bg-brand text-white">{form.id? 'আপডেট':'সেভ'}</button>
+              {form.id && <button onClick={()=>setForm(empty)} className="px-4 py-2 rounded-xl bg-gray-200 dark:bg-gray-800">ক্যানসেল</button>}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 items-end">
+            <Field label="সার্চ/কুয়েরি"><Input placeholder="যেমন: pending/brought/মাছ/দোকান" value={q} onChange={e=>setQ(e.target.value)} /></Field>
+            <div className="text-sm text-gray-500">ফিল্টার: <kbd>pending</kbd>, <kbd>ordered</kbd>, <kbd>brought</kbd> লিখে সার্চ করুন</div>
+            <div className="ml-auto text-right">
+              <div className="text-xs text-gray-500">সাপ্তাহিক মোট (ফিল্টার্ড)</div>
+              <div className="text-lg font-extrabold">{BDT(weeklyTotal)}</div>
+            </div>
+          </div>
+
+          <div className="overflow-auto rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-900/40">
+                <tr>
+                  <th className="px-3 py-2 text-left">পণ্য</th>
+                  <th className="px-3 py-2 text-left">পরিমাণ</th>
+                  <th className="px-3 py-2 text-right">দাম</th>
+                  <th className="px-3 py-2 text-left">ক্যাটাগরি</th>
+                  <th className="px-3 py-2 text-left">স্ট্যাটাস</th>
+                  <th className="px-3 py-2 text-left">দোকান</th>
+                  <th className="px-3 py-2 text-left">Expected</th>
+                  <th className="px-3 py-2 text-left">Brought On</th>
+                  <th className="px-3 py-2 text-right">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {filtered.map(it=> (
+                  <tr key={it.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40">
+                    <td className="px-3 py-2">{it.name}</td>
+                    <td className="px-3 py-2">{it.qty}</td>
+                    <td className="px-3 py-2 text-right">{BDT(it.price)}</td>
+                    <td className="px-3 py-2">{it.category}</td>
+                    <td className="px-3 py-2">
+                      <span className={`px-2 py-1 rounded-full text-xs ${it.status==='brought'?'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300': it.status==='ordered'?'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300':'bg-gray-200 dark:bg-gray-700'}`}>{it.status}</span>
+                    </td>
+                    <td className="px-3 py-2">{it.supplier||''}</td>
+                    <td className="px-3 py-2">{it.expected||''}</td>
+                    <td className="px-3 py-2">{it.broughtOn||''}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button className="px-3 py-1 rounded-lg bg-indigo-600 text-white mr-2" onClick={()=>edit(it)}>এডিট</button>
+                      <button className="px-3 py-1 rounded-lg bg-rose-600 text-white" onClick={()=>remove(it.id)}>ডিলিট</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )
+    }
+
+    // ---------- Expenses ----------
+    function Expenses({expenses,setExpenses}){
+      const empty={id:'', date:dayjs().format('YYYY-MM-DD'), title:'', amount:'', type:'সাধারণ', note:''};
+      const [form,setForm]=useState(empty);
+      const [q,setQ]=useState('');
+      const filtered = useMemo(()=> expenses.filter(e=> Object.values(e).join(' ').includes(q)), [q,expenses]);
+      const total = useMemo(()=> filtered.reduce((s,x)=> s+(Number(x.amount)||0),0),[filtered]);
+
+      function save(){ if(!form.title) return alert('শিরোনাম দিন'); if(!form.amount) return alert('অ্যামাউন্ট দিন'); if(form.id){ setExpenses(expenses.map(e=> e.id===form.id? {...form, amount:Number(form.amount)||0}:e)) } else { setExpenses([{...form,id:uid(), amount:Number(form.amount)||0}, ...expenses]) } setForm(empty) }
+      function edit(e){ setForm({...e}) }
+      function remove(id){ if(confirm('মুছবেন?')) setExpenses(expenses.filter(e=>e.id!==id)) }
+
+      return (
+        <div className="grid gap-4">
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">খরচ যোগ/আপডেট</h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <Field label="তারিখ"><Input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></Field>
+              <Field label="শিরোনাম"><Input value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="যেমন: গ্যাস বিল"/></Field>
+              <Field label="অ্যামাউন্ট (৳)"><Input type="number" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></Field>
+              <Field label="ক্যাটাগরি"><Input value={form.type} onChange={e=>setForm({...form,type:e.target.value})} placeholder="ইউটিলিটি/গৃহস্থালি…"/></Field>
+              <Field label="নোট"><Input value={form.note} onChange={e=>setForm({...form,note:e.target.value})}/></Field>
+            </div>
+            <div className="mt-3 flex gap-2"><button onClick={save} className="px-4 py-2 rounded-xl bg-brand text-white">{form.id?'আপডেট':'সেভ'}</button>{form.id && <button onClick={()=>setForm(empty)} className="px-4 py-2 rounded-xl bg-gray-200 dark:bg-gray-800">ক্যানসেল</button>}</div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 items-end">
+            <Field label="সার্চ"><Input value={q} onChange={e=>setQ(e.target.value)} placeholder="যেমন: বিল/বাজার/ডেটা"/></Field>
+            <div className="ml-auto text-right"><div className="text-xs text-gray-500">মোট (ফিল্টার্ড)</div><div className="text-lg font-extrabold">{BDT(total)}</div></div>
+          </div>
+
+          <div className="overflow-auto rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-900/40"><tr>
+                <th className="px-3 py-2 text-left">তারিখ</th><th className="px-3 py-2 text-left">শিরোনাম</th><th className="px-3 py-2 text-right">অ্যামাউন্ট</th><th className="px-3 py-2 text-left">ক্যাটাগরি</th><th className="px-3 py-2 text-left">নোট</th><th className="px-3 py-2 text-right">অ্যাকশন</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {filtered.map(e=> (
+                  <tr key={e.id} className="hover:bg-gray-50/60 dark:hover:bg-gray-800/40">
+                    <td className="px-3 py-2">{e.date}</td>
+                    <td className="px-3 py-2">{e.title}</td>
+                    <td className="px-3 py-2 text-right">{BDT(e.amount)}</td>
+                    <td className="px-3 py-2">{e.type}</td>
+                    <td className="px-3 py-2">{e.note}</td>
+                    <td className="px-3 py-2 text-right"><button className="px-3 py-1 rounded-lg bg-indigo-600 text-white mr-2" onClick={()=>edit(e)}>এডিট</button><button className="px-3 py-1 rounded-lg bg-rose-600 text-white" onClick={()=>remove(e.id)}>ডিলিট</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )
+    }
+
+    // ---------- Budget ----------
+    function Budget({budget,setBudget,totalSpent}){
+      const [month,setMonth]=useState(budget.month);
+      const [amount,setAmount]=useState(budget.amount);
+      const remaining = (Number(amount)||0) - (Number(totalSpent)||0);
+      return (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">মাসিক বাজেট সেট করুন</h3>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="মাস (YYYY-MM)"><Input value={month} onChange={e=>setMonth(e.target.value)} placeholder="2025-08"/></Field>
+              <Field label="বাজেট (৳)"><Input type="number" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="15000"/></Field>
+            </div>
+            <div className="mt-3 flex gap-2"><button className="px-4 py-2 rounded-xl bg-brand text-white" onClick={()=>setBudget({month, amount:Number(amount)||0})}>সেভ</button></div>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">ওভারভিউ</h3>
+            <div className="text-sm space-y-1">
+              <div>বাজেট: <b>{BDT(amount)}</b></div>
+              <div>খরচ হয়েছে: <b>{BDT(totalSpent)}</b></div>
+              <div>বাকি: <b className={remaining<0? 'text-rose-600':''}>{BDT(remaining)}</b></div>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    // ---------- Reports ----------
+    function Reports({items,expenses,budget}){
+      const byStatus = s => items.filter(x=>x.status===s);
+      const ordered = byStatus('ordered');
+      const pending = byStatus('pending');
+      const brought = byStatus('brought');
+      const comingSoon = ordered.filter(x=> x.expected && dayjs(x.expected).isBefore(dayjs().add(3,'day')));
+
+      const totalMarket = items.reduce((s,x)=> s+(Number(x.price)||0),0);
+      const totalExpenses = expenses.reduce((s,x)=> s+(Number(x.amount)||0),0);
+
+      return (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">স্ট্যাটাস সারাংশ</h3>
+            <ul className="text-sm space-y-1">
+              <li>আনা হয়েছে: <b>{brought.length}</b> আইটেম</li>
+              <li>অর্ডার করা: <b>{ordered.length}</b> আইটেম</li>
+              <li>পেন্ডিং: <b>{pending.length}</b> আইটেম</li>
+              <li>৩ দিনের মধ্যে আসবে: <b>{comingSoon.length}</b> আইটেম</li>
+            </ul>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">খরচ সারাংশ</h3>
+            <ul className="text-sm space-y-1">
+              <li>বাজার মোট: <b>{BDT(totalMarket)}</b></li>
+              <li>অন্যান্য খরচ: <b>{BDT(totalExpenses)}</b></li>
+              <li>মোট: <b>{BDT(totalMarket+totalExpenses)}</b></li>
+              <li>বাজেট: <b>{BDT(budget.amount)}</b> · মাস: {budget.month}</li>
+            </ul>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4 lg:col-span-2">
+            <h3 className="font-bold mb-3">কুয়েরি (কি আসছে/আসে নাই?)</h3>
+            <Query items={items} />
+          </div>
+        </div>
+      )
+    }
+
+    function Query({items}){
+      const [q,setQ]=useState('');
+      const results = useMemo(()=> items.filter(x=> Object.values(x).join(' ').toLowerCase().includes(q.toLowerCase())), [q,items]);
+      const onlyNotArrived = results.filter(x=> x.status!=='brought');
+      return (
+        <div className="grid gap-3">
+          <div className="grid sm:grid-cols-2 gap-3 items-end">
+            <Field label="কুয়েরি লিখুন (যেমন: pending/ordered/মাছ/দোকান)"><Input value={q} onChange={e=>setQ(e.target.value)}/></Field>
+            <div className="text-right"><div className="text-xs text-gray-500">আসে নাই / পথে</div><div className="text-lg font-extrabold">{onlyNotArrived.length} আইটেম</div></div>
+          </div>
+          <div className="overflow-auto rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-100 dark:bg-gray-900/40"><tr><th className="px-3 py-2 text-left">পণ্য</th><th className="px-3 py-2 text-left">স্ট্যাটাস</th><th className="px-3 py-2 text-left">Expected</th><th className="px-3 py-2 text-left">দোকান</th></tr></thead>
+              <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
+                {onlyNotArrived.map(x=> (<tr key={x.id}><td className="px-3 py-2">{x.name}</td><td className="px-3 py-2">{x.status}</td><td className="px-3 py-2">{x.expected||''}</td><td className="px-3 py-2">{x.supplier||''}</td></tr>))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )
+    }
+
+    // ---------- Settings (Import/Export) ----------
+    function Settings({meals,setMeals,items,setItems,expenses,setExpenses,budget,setBudget}){
+      function download(filename, data){ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=filename; a.click(); URL.revokeObjectURL(url) }
+      function handleImport(setter){ return (e)=>{ const file=e.target.files[0]; if(!file) return; const reader=new FileReader(); reader.onload=()=>{ try{ const data=JSON.parse(reader.result); setter(data) }catch{ alert('Invalid JSON') } }; reader.readAsText(file) } }
+      return (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">ডাটা এক্সপোর্ট</h3>
+            <div className="flex flex-wrap gap-2">
+              <button className="px-4 py-2 rounded-xl bg-gray-900 text-white dark:bg-white dark:text-gray-900" onClick={()=>download('meals.json',meals)}>Meals</button>
+              <button className="px-4 py-2 rounded-xl bg-gray-900 text-white dark:bg-white dark:text-gray-900" onClick={()=>download('items.json',items)}>Items</button>
+              <button className="px-4 py-2 rounded-xl bg-gray-900 text-white dark:bg-white dark:text-gray-900" onClick={()=>download('expenses.json',expenses)}>Expenses</button>
+              <button className="px-4 py-2 rounded-xl bg-gray-900 text-white dark:bg-white dark:text-gray-900" onClick={()=>download('budget.json',budget)}>Budget</button>
+            </div>
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-800 shadow-soft p-4">
+            <h3 className="font-bold mb-3">ডাটা ইমপোর্ট (JSON)</h3>
+            <div className="grid sm:grid-cols-2 gap-3 text-sm">
+              <Field label="Meals JSON"><Input type="file" accept="application/json" onChange={handleImport(setMeals)} /></Field>
+              <Field label="Items JSON"><Input type="file" accept="application/json" onChange={handleImport(setItems)} /></Field>
+              <Field label="Expenses JSON"><Input type="file" accept="application/json" onChange={handleImport(setExpenses)} /></Field>
+              <Field label="Budget JSON"><Input type="file" accept="application/json" onChange={handleImport(setBudget)} /></Field>
+            </div>
+            <div className="text-xs text-gray-500 mt-2">নোট: সব ডেটা ব্রাউজারের localStorage-এ সেভ থাকে। ব্রাউজার/ডিভাইস বদলালে এক্সপোর্ট করে রাখুন।</div>
+          </div>
+        </div>
+      )
+    }
+
+    ReactDOM.createRoot(document.getElementById('app')).render(<App />)
+  </script>
+</body>
+</html>
